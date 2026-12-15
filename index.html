@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mozzarella Moon: Night Shift Sandbox</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; color: #e8e6df; }
+    #glCanvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+    .hud { position: fixed; pointer-events: none; text-shadow: 0 1px 3px #000; }
+    #topLeft { top: 14px; left: 18px; }
+    #clock { font-size: 34px; font-weight: 700; letter-spacing: 1px; }
+    #powerWrap { width: 190px; height: 10px; background: rgba(255,255,255,0.18); border-radius: 5px; margin: 6px 0 4px; overflow: hidden; }
+    #powerBar { height: 100%; width: 100%; background: #7c4; transition: width 0.2s; }
+    #topRight { top: 16px; right: 18px; text-align: right; font-size: 15px; line-height: 1.5; }
+    #camName { font-family: Consolas, monospace; font-size: 17px; color: #9fe8b0; }
+    #jointInfo { color: #ffd86b; font-weight: 600; }
+    #help { bottom: 12px; left: 18px; font-size: 12.5px; line-height: 1.55; background: rgba(0,0,0,0.55); padding: 8px 12px; border-radius: 8px; max-width: 520px; }
+    #help b { color: #ffd86b; }
+    #panel { position: fixed; right: 12px; bottom: 12px; width: 250px; display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+    #panel button { font: 12px "Segoe UI", Arial, sans-serif; color: #eee; background: rgba(30,30,40,0.82); border: 1px solid #556; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+    #panel button:hover { background: rgba(70,70,95,0.9); }
+    #panel button.on { background: #7a2a2a; border-color: #d66; }
+    #blackout { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 30%, rgba(0,0,0,0.85) 100%); opacity: 0; transition: opacity 0.6s; }
+  </style>
+</head>
+<body>
+  <canvas id="glCanvas"></canvas>
+  <div id="blackout"></div>
+
+  <div id="topLeft" class="hud">
+    <div id="clock">12 AM</div>
+    <div id="powerWrap"><div id="powerBar"></div></div>
+    <div id="powerText">Power: 100%</div>
+    <div id="usage"></div>
+  </div>
+  <div id="topRight" class="hud">
+    <div id="camName"></div>
+    <div id="mode"></div>
+    <div id="jointInfo"></div>
+  </div>
+  <div id="help" class="hud">
+    <b>A / D</b> turn head &nbsp; <b>Q / E</b> west / east door &nbsp; <b>Z / C</b> west / east door light<br>
+    <b>Space</b> full-screen CCTV &nbsp; <b>1-5</b> camera &nbsp; <b>F</b> free-fly (WASD + drag mouse, Shift = fast)<br>
+    <b>R</b> robot &nbsp; <b>T / Y</b> next / previous joint &nbsp; <b>&larr; &rarr;</b> rotate joint &nbsp; <b>X</b> reset joints<br>
+    <b>M / N</b> walk robot forward / back along its path &nbsp; <b>I</b> idle motion &nbsp; <b>L</b> bright debug light<br>
+    <b>B</b> restore power &nbsp; <b>H</b> hide this help
+  </div>
+  <div id="panel"></div>
+
+  <script src="lib/gl-matrix-min.js"></script>
+  <script src="src/gfx.js"></script>
+  <script src="src/meshes.js"></script>
+  <script src="src/shaders.js"></script>
+  <script src="src/textures.js"></script>
+  <script src="src/scene.js"></script>
+  <script src="src/world.js"></script>
+  <script src="src/robots.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
