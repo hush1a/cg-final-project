@@ -45,12 +45,17 @@ uniform vec3 uColor;
 uniform vec3 uKs;
 uniform float uShininess;
 uniform vec3 uEmissive;
+uniform float uAlpha;                  // 1 = opaque; < 1 for glass (blended in the output merger)
 
 uniform vec3 uAmbient;                 // global ambient light
 uniform vec3 uLightPos[MAX_LIGHTS];
 uniform vec3 uLightCol[MAX_LIGHTS];    // colour * intensity, (0,0,0) = off
 uniform vec3 uLightDir[MAX_LIGHTS];    // spot direction (unused by point lights)
 uniform vec2 uLightCone[MAX_LIGHTS];   // x = cos(outer), y = cos(inner); x < -1.5 means point light
+// Light zones: there are no shadows, so light would pass through walls. A light with zone 0 lights
+// everything; a light with zone z > 0 only lights objects in the same zone (1 = office).
+uniform int uLightZone[MAX_LIGHTS];
+uniform int uZone;
 
 in vec3 vPos;
 in vec3 vNormal;
@@ -66,6 +71,7 @@ void main() {
   vec3 color = uAmbient * base;
   for (int i = 0; i < MAX_LIGHTS; i++) {
     if (dot(uLightCol[i], uLightCol[i]) < 1e-6) continue;
+    if (uLightZone[i] != 0 && uLightZone[i] != uZone) continue;
     vec3 toLight = uLightPos[i] - vPos;
     float dist = length(toLight);
     vec3 L = toLight / dist;
@@ -85,7 +91,7 @@ void main() {
     color += uLightCol[i] * attenuation * spot * (diffuse * base + specular * uKs);
   }
   color += uEmissive;
-  outColor = vec4(color, 1.0);
+  outColor = vec4(color, uAlpha);
 }
 `;
 

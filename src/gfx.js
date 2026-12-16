@@ -45,6 +45,15 @@ GFX.Mesh = class {
     this.gl = gl;
     if (data.positions.length / 3 > 65535) throw new Error('Mesh too large for 16-bit indices');
     this.count = data.indices.length;
+    // Local-space bounding box, used for mouse picking (ray vs box test).
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < data.positions.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], data.positions[i + k]);
+        max[k] = Math.max(max[k], data.positions[i + k]);
+      }
+    }
+    this.bounds = { min, max };
     this.vao = gl.createVertexArray();
     gl.bindVertexArray(this.vao);
     const attrib = (array, location, size) => {
