@@ -72,6 +72,7 @@
     joint: 0,
     help: true,
     flicker: { west: 1, east: 1 },  // hallway light flicker factor (1 = steady)
+    muted: false,
     // office camera
     yaw: 0,
     // free-fly camera
@@ -79,19 +80,38 @@
   };
   const keys = new Set();
 
+  // ---- Sound helpers: where the "ears" are ------------------------------------------------------
+  function listener() {
+    return state.freefly ? { pos: state.ff.pos, yaw: state.ff.yaw } : { pos: OFFICE_EYE, yaw: state.yaw };
+  }
+  // Stereo pan (-1 left .. 1 right) of a world point, from the listener's right vector (cos yaw, 0, sin yaw).
+  function panFor(p) {
+    const L = listener();
+    const dx = p[0] - L.pos[0], dz = p[2] - L.pos[2];
+    const dist = Math.max(1, Math.hypot(dx, dz));
+    return Math.max(-1, Math.min(1, ((dx * Math.cos(L.yaw) + dz * Math.sin(L.yaw)) / dist) * 0.9));
+  }
+  // Footsteps are muffled when a wall or a closed door is in the way (office view only).
+  function stepMuffled(r) {
+    if (state.freefly) return false;
+    const inHall = Math.abs(r.pos[0]) > 3 && r.pos[2] > -2;
+    return !inHall || state.doors[r.pos[0] < 0 ? 'west' : 'east'].closed;
+  }
+  const DOOR_WEST = [-3, 1.5, 4.6], DOOR_EAST = [3, 1.5, 4.6];
+
   // ---- Actions (used by keys and by the on-screen buttons) --------------------------------------
   const currentRobot = () => robots[state.robot];
   const actions = {
-    doorW() { if (!state.powerOut) state.doors.west.closed = !state.doors.west.closed; },
-    doorE() { if (!state.powerOut) state.doors.east.closed = !state.doors.east.closed; },
-    lightW() { if (!state.powerOut) state.lights.west = !state.lights.west; },
-    lightE() { if (!state.powerOut) state.lights.east = !state.lights.east; },
-    monitor() { if (!state.powerOut) { state.monitor = !state.monitor; state.staticAmt = 0.6; } },
-    cam(i) { state.cam = i; state.staticAmt = 1; },
+    doorW() { if (state.powerOut) return; state.doors.west.closed = !state.doors.west.closed; SFX.door(state.doors.west.closed, panFor(DOOR_WEST)); },
+    doorE() { if (state.powerOut) return; state.doors.east.closed = !state.doors.east.closed; SFX.door(state.doors.east.closed, panFor(DOOR_EAST)); },
+    lightW() { if (state.powerOut) return; state.lights.west = !state.lights.west; SFX.light(state.lights.west, panFor(DOOR_WEST)); },
+    lightE() { if (state.powerOut) return; state.lights.east = !state.lights.east; SFX.light(state.lights.east, panFor(DOOR_EAST)); },
+    monitor() { if (!state.powerOut) { state.monitor = !state.monitor; state.staticAmt = 0.6; SFX.monitor(state.monitor); } },
+    cam(i) { state.cam = i; state.staticAmt = 1; SFX.camSwitch(); },
     freefly() { state.freefly = !state.freefly; if (state.freefly) { state.ff.pos = [0, 1.7, 5.5]; state.ff.yaw = state.yaw; state.ff.pitch = 0; } },
-    robot() { state.robot = (state.robot + 1) % robots.length; state.joint = 0; },
-    jointNext() { state.joint = (state.joint + 1) % currentRobot().joints.length; },
-    jointPrev() { const n = currentRobot().joints.length; state.joint = (state.joint + n - 1) % n; },
+    robot() { state.robot = (state.robot + 1) % robots.length; state.joint = 0; SFX.pick(); },
+    jointNext() { state.joint = (state.joint + 1) % currentRobot().joints.length; SFX.pick(); },
+    jointPrev() { const n = currentRobot().joints.length; state.joint = (state.joint + n - 1) % n; SFX.pick(); },
     move(dir) {
       const r = currentRobot();
       if (r.moving) return;
@@ -100,7 +120,8 @@
     },
     bright() { state.bright = !state.bright; },
     idle() { state.idle = !state.idle; },
-    power() { state.power = 100; state.powerOut = false; },
+    power() { state.power = 100; state.powerOut = false; SFX.powerUp(); },
+    mute() { state.muted = SFX.toggleMute(); },
     help() { state.help = !state.help; },
     resetJoints() { for (const r of robots) for (const j of r.joints) j.angle = 0; },
   };
@@ -109,10 +130,13 @@
     KeyQ: actions.doorW, KeyE: actions.doorE, KeyZ: actions.lightW, KeyC: actions.lightE,
     Space: actions.monitor, KeyF: actions.freefly, KeyR: actions.robot, KeyT: actions.jointNext, KeyY: actions.jointPrev,
     KeyM: () => actions.move(1), KeyN: () => actions.move(-1), KeyL: actions.bright, KeyI: actions.idle,
-    KeyB: actions.power, KeyH: actions.help, KeyX: actions.resetJoints,
+    KeyB: actions.power, KeyH: actions.help, KeyX: actions.resetJoints, KeyK: actions.mute,
     Digit1: () => actions.cam(0), Digit2: () => actions.cam(1), Digit3: () => actions.cam(2),
     Digit4: () => actions.cam(3), Digit5: () => actions.cam(4),
   };
+
+  // Browsers only allow sound after a user gesture: the first key press or click starts the audio.
+  for (const ev of ['keydown', 'mousedown', 'touchstart']) window.addEventListener(ev, () => SFX.unlock(), { passive: true });
 
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -192,6 +216,7 @@
     else if (p.type === 'robot') {
       state.robot = robots.indexOf(p.robot);
       state.joint = Math.max(0, p.robot.joints.indexOf(p.joint));
+      SFX.pick();
     }
   }
 
@@ -414,7 +439,13 @@
           r.pos[0] += dx * f;
           r.pos[2] += dz * f;
         }
+        const stepBefore = Math.floor(r.phase / Math.PI);
         r.phase += dt * r.speed * 3.6;
+        if (Math.floor(r.phase / Math.PI) !== stepBefore) {     // a foot comes down
+          const L = listener();
+          const dist = Math.hypot(r.pos[0] - L.pos[0], r.pos[2] - L.pos[2]);
+          SFX.step(r.name === 'Pepper' ? 'roll' : 'step', dist, panFor(r.pos), stepMuffled(r));
+        }
       }
       if (!r.moving && r.wp >= r.faceOfficeFrom) {   // at the office window or door: face the office
         r.yaw += angleDelta(r.yaw, r.finalYaw) * Math.min(1, dt * 4);
@@ -467,6 +498,7 @@
       state.power = Math.max(0, state.power - drain * dt);
       if (state.power <= 0) {      // blackout: doors open, lights and monitor die
         state.powerOut = true;
+        SFX.powerDown();
         state.doors.west.closed = state.doors.east.closed = false;
         state.lights.west = state.lights.east = false;
         state.monitor = false;
@@ -510,6 +542,13 @@
 
     updateRobots(dt, t);
     for (const j of world.animated) j.animOffset = j.anim(t);
+
+    SFX.update({
+      powerOut: state.powerOut, power: state.power,
+      doorLights: (state.lights.west ? 1 : 0) + (state.lights.east ? 1 : 0),
+      flicker: Math.min(state.flicker.west, state.flicker.east),
+      joint: jd !== 0,
+    });
   }
 
   function frame(time, dt) {
@@ -586,7 +625,7 @@
     ['Robot (R)', actions.robot], ['Joint ◀ (Y)', actions.jointPrev], ['Joint ▶ (T)', actions.jointNext],
     ['Walk ▶ (M)', () => actions.move(1)], ['Walk ◀ (N)', () => actions.move(-1)],
     ['Free-fly (F)', actions.freefly, 'freefly'], ['Bright (L)', actions.bright, 'bright'], ['Idle (I)', actions.idle, 'idle'],
-    ['Restore power (B)', actions.power], ['Reset joints (X)', actions.resetJoints],
+    ['Restore power (B)', actions.power], ['Reset joints (X)', actions.resetJoints], ['Mute (K)', actions.mute, 'muted'],
   ];
   for (const [label, fn, flag] of buttons) {
     const b = document.createElement('button');
@@ -643,7 +682,7 @@
     const rect = canvas.getBoundingClientRect();
     return [rect.left + (ndc[0] + 1) / 2 * rect.width, rect.top + (1 - ndc[1]) / 2 * rect.height];
   }
-  window.__sandbox = { state, robots, world, actions, pickAt, screenPos };   // handy in the browser console
+  window.__sandbox = { state, robots, world, actions, pickAt, screenPos, SFX };   // handy in the browser console
 
   // ---- Main loop -----------------------------------------------------------------------------------------
   function resize() {
