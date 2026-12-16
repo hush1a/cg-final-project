@@ -173,14 +173,17 @@ function buildPepper(P, M) {
 // Waypoints are positions [x, y, z] (y > 0 on the stage). Straight segments between
 // neighbours stay inside rooms and doorways.
 function setWaypoints(rollo, pepper) {
+  // The last two waypoints are the office window and the office door.
   rollo.waypoints = [
-    [-12.5, 0, -8], [-9, 0, -9], [-6, 0, -8], [-4.5, 0, -3.5], [-4.5, 0, 1], [-4.5, 0, 4.6],
+    [-12.5, 0, -8], [-9, 0, -9], [-6, 0, -8], [-4.5, 0, -3.5], [-4.5, 0, 1], [-4.0, 0, 2.9], [-4.5, 0, 4.6],
   ];
   pepper.waypoints = [
-    [0, 0.4, -12.3], [0, 0, -9.5], [3.5, 0, -6], [4.5, 0, -3.5], [4.5, 0, 1], [4.5, 0, 4.6],
+    [0, 0.4, -12.3], [0, 0, -9.5], [3.5, 0, -6], [4.5, 0, -3.5], [4.5, 0, 1], [4.0, 0, 2.9], [4.5, 0, 4.6],
   ];
-  rollo.finalYaw = Math.PI / 2;      // west hall: the office door is to the east (+x)
-  pepper.finalYaw = -Math.PI / 2;    // east hall: the office door is to the west (-x)
+  // At the window and the door the robots turn to face the office.
+  rollo.finalYaw = Math.PI / 2;      // west hall: the office is to the east (+x)
+  pepper.finalYaw = -Math.PI / 2;    // east hall: the office is to the west (-x)
+  rollo.faceOfficeFrom = pepper.faceOfficeFrom = 5;
   for (const r of [rollo, pepper]) {
     r.pos = r.waypoints[0].slice();
     r.yaw = 0;

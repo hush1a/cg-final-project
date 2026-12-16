@@ -20,6 +20,8 @@ const WALL_H = 3.2;
 const WALL_T = 0.2;
 const DOOR_H = 2.4;
 const DOOR_Z0 = 3.8, DOOR_Z1 = 5.4;   // both office doors span this z range
+// Office windows beside each door: z range and sill/top heights
+const WIN_Z0 = 2.3, WIN_Z1 = 3.5, WIN_Y0 = 0.95, WIN_Y1 = 2.05;
 
 function buildWorld(gl, P, M) {
   const root = new Node('world');
@@ -27,6 +29,8 @@ function buildWorld(gl, P, M) {
     root,
     shutters: {},      // roll-up door shutters
     doorLamps: {},     // door / light indicator materials
+    doorLightFixtures: {}, // emissive hallway fixtures of the door lights
+    hallLampMats: {},  // ceiling lamp materials of the two hallways (they flicker)
     lampMats: [],      // emissive ceiling lamp materials (dimmed on power out)
     animated: [],      // joints with idle animation (fan)
     screenNode: null,
@@ -42,25 +46,25 @@ function buildWorld(gl, P, M) {
     return node;
   }
 
-  function wallX(x, z0, z1, gaps, mat) {            // wall running along z at x
-    const seg = (a, b) => staticBox(root, 'wall', [x, WALL_H / 2, (a + b) / 2], [WALL_T, WALL_H, b - a], mat, 3.2);
-    let cur = z0;
-    for (const [g0, g1] of gaps || []) {
-      if (g0 > cur) seg(cur, g0);
-      staticBox(root, 'lintel', [x, (DOOR_H + WALL_H) / 2, (g0 + g1) / 2], [WALL_T, WALL_H - DOOR_H, g1 - g0], mat, 3.2);
+  // Walls are split into boxes around their openings. A gap is [start, end, bottom, top]:
+  // bottom defaults to 0 (a doorway), bottom > 0 leaves a sill below (a window).
+  function wallSegments(gaps, from, to, piece) {
+    let cur = from;
+    for (const [g0, g1, bottom = 0, top = DOOR_H] of gaps || []) {
+      if (g0 > cur) piece(cur, g0, 0, WALL_H);
+      if (bottom > 0) piece(g0, g1, 0, bottom);   // below a window
+      piece(g0, g1, top, WALL_H);                 // lintel above the opening
       cur = g1;
     }
-    if (z1 > cur) seg(cur, z1);
+    if (to > cur) piece(cur, to, 0, WALL_H);
+  }
+  function wallX(x, z0, z1, gaps, mat) {            // wall running along z at x
+    wallSegments(gaps, z0, z1, (a, b, y0, y1) =>
+      staticBox(root, 'wall', [x, (y0 + y1) / 2, (a + b) / 2], [WALL_T, y1 - y0, b - a], mat, 3.2));
   }
   function wallZ(z, x0, x1, gaps, mat) {            // wall running along x at z
-    const seg = (a, b) => staticBox(root, 'wall', [(a + b) / 2, WALL_H / 2, z], [b - a, WALL_H, WALL_T], mat, 3.2);
-    let cur = x0;
-    for (const [g0, g1] of gaps || []) {
-      if (g0 > cur) seg(cur, g0);
-      staticBox(root, 'lintel', [(g0 + g1) / 2, (DOOR_H + WALL_H) / 2, z], [g1 - g0, WALL_H - DOOR_H, WALL_T], mat, 3.2);
-      cur = g1;
-    }
-    if (x1 > cur) seg(cur, x1);
+    wallSegments(gaps, x0, x1, (a, b, y0, y1) =>
+      staticBox(root, 'wall', [(a + b) / 2, (y0 + y1) / 2, z], [b - a, y1 - y0, WALL_T], mat, 3.2));
   }
   function room(x0, x1, z0, z1, floorMat, floorTile) {
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
@@ -86,15 +90,19 @@ function buildWorld(gl, P, M) {
   wallX(-6, -2, 7, null, M.wallHall);
   wallX(6, -2, 7, null, M.wallHall);
   wallZ(7, -6, 6, null, M.wallHall);
-  wallX(-3, -2, 7, [[DOOR_Z0, DOOR_Z1]], M.wallOffice);  // west office door
-  wallX(3, -2, 7, [[DOOR_Z0, DOOR_Z1]], M.wallOffice);   // east office door
+  const officeGaps = [[WIN_Z0, WIN_Z1, WIN_Y0, WIN_Y1], [DOOR_Z0, DOOR_Z1]];   // window, then door
+  wallX(-3, -2, 2, null, M.wallOffice);         // west hall, beside the storage block
+  wallX(-3, 2, 7, officeGaps, M.wallOffice);    // west office wall (split at z = 2 for light zones)
+  wallX(3, -2, 2, null, M.wallOffice);
+  wallX(3, 2, 7, officeGaps, M.wallOffice);     // east office wall
   wallZ(2, -3, 3, null, M.wallOffice);
 
   // ---- Ceiling lamps (visual fixtures; the real lights are in main.js) -----------
-  const lampPositions = [[0, 3.2, 3.4], [-4.5, 3.2, -8], [4.5, 3.2, -8], [-12, 3.2, -8], [-4.5, 3.2, 2], [4.5, 3.2, 2]];
+  const lampPositions = [[0, 3.2, 3.4], [-4.5, 3.2, -8], [4.5, 3.2, -8], [-12, 3.2, -8], [-4.5, 3.2, -0.5], [4.5, 3.2, -0.5]];
   for (const [x, y, z] of lampPositions) {
     const lampMat = M.makeEmissive([1.0, 0.85, 0.55], 0.9);
     world.lampMats.push(lampMat);
+    if (z === -0.5) world.hallLampMats[x < 0 ? 'west' : 'east'] = lampMat;
     addPart(root, 'lamp', P.cyl, lampMat, [x, y - 0.03, z], [0.22, 0.06, 0.22]);
   }
 
@@ -143,16 +151,34 @@ function buildWorld(gl, P, M) {
     root.add(shutter);
     world.shutters[side] = shutter;
 
-    // switch panel on the office wall next to the door: door indicator + light indicator
-    const px = sx * 2.86;
-    addPart(root, 'panel', P.box, M.darkSteel, [px, 1.3, 3.2], [0.06, 0.4, 0.22]);
+    // Switch panel on the office wall on the other side of the door: a DOOR button (green/red)
+    // and a LIGHT button (yellow). Both can be clicked with the mouse (see picking in main.js).
+    const px = sx * 2.86, pz = 6.1;
+    addPart(root, 'panel', P.box, M.darkSteel, [px, 1.3, pz], [0.06, 0.46, 0.26]);
     const doorLamp = M.makeEmissive([0.1, 1, 0.2], 1);
     const lightLamp = M.makeEmissive([1, 0.85, 0.2], 0.1);
-    addPart(root, 'doorLamp', P.sph, doorLamp, [px - sx * 0.04, 1.4, 3.2], [0.045, 0.045, 0.045]);
-    addPart(root, 'lightLamp', P.sph, lightLamp, [px - sx * 0.04, 1.2, 3.2], [0.045, 0.045, 0.045]);
+    const doorBtn = addPart(root, 'doorButton', P.box, doorLamp, [px - sx * 0.04, 1.42, pz], [0.05, 0.13, 0.16]);
+    const lightBtn = addPart(root, 'lightButton', P.box, lightLamp, [px - sx * 0.04, 1.18, pz], [0.05, 0.13, 0.16]);
+    doorBtn.pick = { type: 'door', side, label: side + ' door button' };
+    lightBtn.pick = { type: 'light', side, label: side + ' light button' };
     world.doorLamps[side] = { door: doorLamp, light: lightLamp };
-    // lamp housing over the door that holds the door-light spotlight
-    addPart(root, 'spotHousing', P.cyl, M.darkSteel, [sx * 2.82, 2.3, 4.6], [0.1, 0.12, 0.1], [0, 0, Math.PI / 2]);
+
+    // The door light hangs from the hallway ceiling just outside the office wall and points down
+    // into the hallway, so it lights both the doorway and the window. The fixture glows while on.
+    const fixture = M.makeEmissive([1, 0.97, 0.85], 0);
+    addPart(root, 'doorLightFixture', P.cyl, fixture, [sx * 3.3, 3.17, 3.75], [0.16, 0.06, 0.16]);
+    world.doorLightFixtures[side] = fixture;
+
+    // Window beside the door: a frame (4 bars + cross) and a pane of glass (alpha blended).
+    const fx = sx * 3, zc = (WIN_Z0 + WIN_Z1) / 2, yc = (WIN_Y0 + WIN_Y1) / 2;
+    const zw = WIN_Z1 - WIN_Z0, yh = WIN_Y1 - WIN_Y0;
+    addPart(root, 'winTop', P.box, M.darkSteel, [fx, WIN_Y1 + 0.03, zc], [0.26, 0.06, zw + 0.12]);
+    addPart(root, 'winSill', P.box, M.darkSteel, [fx, WIN_Y0 - 0.03, zc], [0.34, 0.06, zw + 0.16]);
+    addPart(root, 'winSideA', P.box, M.darkSteel, [fx, yc, WIN_Z0 - 0.03], [0.26, yh, 0.06]);
+    addPart(root, 'winSideB', P.box, M.darkSteel, [fx, yc, WIN_Z1 + 0.03], [0.26, yh, 0.06]);
+    addPart(root, 'winMullionV', P.box, M.darkSteel, [fx, yc, zc], [0.05, yh, 0.035]);
+    addPart(root, 'winMullionH', P.box, M.darkSteel, [fx, yc, zc], [0.05, 0.035, zw]);
+    addPart(root, 'glass', P.quad, M.glass, [fx, yc, zc], [zw, yh, 1], [0, -sx * Math.PI / 2, 0]);
   }
 
   // ---- Hallways: posters ------------------------------------------------------------
@@ -181,6 +207,9 @@ function buildWorld(gl, P, M) {
   addPart(root, 'hood', P.frustum, M.steel, [-15.3, 2.7, -6], [0.9, 0.9, 0.9]);
 
   // ---- CCTV cameras (name, eye position, look-at target) ----------------------------------
+  // Office zone test (used for light zones, see the shader).
+  world.inOffice = (p) => p[0] > -3.2 && p[0] < 3.2 && p[2] > 1.85 && p[2] < 7.15;
+
   world.cameras = [
     { name: 'CAM 1  STAGE', eye: [0, 2.9, -2.4], target: [0, 0.9, -12] },
     { name: 'CAM 2  DINING HALL', eye: [7.6, 2.9, -13.4], target: [-1, 0.5, -6] },

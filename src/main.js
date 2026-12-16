@@ -15,7 +15,7 @@
   // ---- Programs ----------------------------------------------------------------------
   const phong = GFX.program(gl, SHADERS.phongVS, SHADERS.phongFS);
   const U = GFX.locations(gl, phong, ['uModel', 'uView', 'uProj', 'uNormalMat', 'uUVScale', 'uCamPos', 'uTex', 'uUseTex',
-    'uColor', 'uKs', 'uShininess', 'uEmissive', 'uAmbient', 'uLightPos', 'uLightCol', 'uLightDir', 'uLightCone']);
+    'uColor', 'uKs', 'uShininess', 'uEmissive', 'uAlpha', 'uAmbient', 'uLightPos', 'uLightCol', 'uLightDir', 'uLightCone', 'uLightZone', 'uZone']);
   const screenProg = GFX.program(gl, SHADERS.screenVS, SHADERS.screenFS);
   const SU = GFX.locations(gl, screenProg, ['uModel', 'uView', 'uProj', 'uFullscreen', 'uFullScale', 'uFeed', 'uTime', 'uStatic', 'uBrightness']);
 
@@ -32,11 +32,24 @@
   for (const r of robots) world.root.add(r.root);
 
   // Draw lists (the scene structure never changes after start-up).
-  const phongNodes = [], screenNodes = [];
+  const phongNodes = [], screenNodes = [], glassNodes = [];
   (function collect(node) {
-    if (node.mesh) (node.mat.shader === 'screen' ? screenNodes : phongNodes).push(node);
+    if (node.mesh) {
+      if (node.mat.shader === 'screen') screenNodes.push(node);
+      else if (node.mat.transparent) glassNodes.push(node);
+      else phongNodes.push(node);
+    }
     node.children.forEach(collect);
   })(world.root);
+
+  // Light zones: everything whose bounding-box centre lies in the office is zone 1, the rest 2.
+  // The robots never enter the office, so this is computed once.
+  world.root.update(mat4.create());
+  for (const node of phongNodes.concat(glassNodes)) {
+    const b = node.mesh.bounds;
+    const centre = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2];
+    node.zone = world.inOffice(vec3.transformMat4(centre, centre, node.world)) ? 1 : 2;
+  }
 
   const feed = GFX.renderTarget(gl, 512, 384);   // CCTV picture, rendered to a texture
   const feedProj = mat4.perspective(mat4.create(), (68 * Math.PI) / 180, 4 / 3, 0.1, 80);
@@ -58,6 +71,7 @@
     robot: 0,
     joint: 0,
     help: true,
+    flicker: { west: 1, east: 1 },  // hallway light flicker factor (1 = steady)
     // office camera
     yaw: 0,
     // free-fly camera
@@ -109,35 +123,145 @@
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => keys.clear());
 
-  // Free-fly mouse look (drag with the left button).
-  let dragging = false;
-  canvas.addEventListener('mousedown', () => { dragging = true; });
-  window.addEventListener('mouseup', () => { dragging = false; });
-  window.addEventListener('mousemove', (e) => {
-    if (!state.freefly || !dragging) return;
-    state.ff.yaw += e.movementX * 0.004;
-    state.ff.pitch = Math.max(-1.3, Math.min(1.3, state.ff.pitch - e.movementY * 0.004));
+  // ---- Mouse: free-fly look (drag) and picking (click) ----------------------------------------
+  // Mouse picking (Ch.12): a click casts a ray from the camera through the mouse position.
+  // The ray's two end points (on the near and far planes) are moved into each object's local
+  // space with the inverse of its world matrix and tested against the mesh's bounding box
+  // (slab test). The nearest hit wins, so a wall in front of a button blocks the click.
+  // Glass is not tested, so you can click a robot through the window.
+  for (const r of robots) {
+    (function tag(node, joint) {
+      if (node instanceof Joint && r.joints.includes(node)) joint = node;
+      if (node.mesh) node.pick = { type: 'robot', robot: r, joint, label: r.name + ' \u203A ' + (joint ? joint.label : 'body') };
+      node.children.forEach((c) => tag(c, joint));
+    })(r.root, null);
+  }
+  world.screenNode.pick = { type: 'monitor', label: 'Desk monitor (full-screen CCTV)' };
+  const pickTargets = phongNodes.concat(screenNodes);
+
+  const lastView = mat4.create(), lastProj = mat4.create();   // main camera of the last frame
+  const invVP = mat4.create(), invWorld = mat4.create();
+
+  function rayBox(o, d, b) {   // segment o + t d, t in [0, 1], against an axis-aligned box
+    let tmin = 0, tmax = 1;
+    for (let k = 0; k < 3; k++) {
+      if (Math.abs(d[k]) < 1e-12) {
+        if (o[k] < b.min[k] || o[k] > b.max[k]) return null;
+        continue;
+      }
+      let t1 = (b.min[k] - o[k]) / d[k], t2 = (b.max[k] - o[k]) / d[k];
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return null;
+    }
+    return tmin;
+  }
+
+  // Returns the nearest node under the mouse (or null).
+  function pickAt(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const y = 1 - ((clientY - rect.top) / rect.height) * 2;
+    mat4.multiply(invVP, lastProj, lastView);
+    mat4.invert(invVP, invVP);
+    const near = vec3.transformMat4(vec3.create(), [x, y, -1], invVP);   // NDC -> world (divides by w)
+    const far = vec3.transformMat4(vec3.create(), [x, y, 1], invVP);
+    let best = null, bestT = Infinity;
+    const o = vec3.create(), f = vec3.create(), d = vec3.create();
+    for (const node of pickTargets) {
+      if (!node.visible) continue;
+      mat4.invert(invWorld, node.world);
+      vec3.transformMat4(o, near, invWorld);
+      vec3.transformMat4(f, far, invWorld);
+      vec3.subtract(d, f, o);
+      const t = rayBox(o, d, node.mesh.bounds);   // affine maps keep t, so t is comparable between objects
+      if (t !== null && t < bestT) { bestT = t; best = node; }
+    }
+    return best;
+  }
+
+  function click(clientX, clientY) {
+    if (state.monitor) { actions.monitor(); return; }      // clicking the full-screen feed puts it down
+    const node = pickAt(clientX, clientY);
+    const p = node && node.pick;
+    if (!p) return;
+    if (p.type === 'door') (p.side === 'west' ? actions.doorW : actions.doorE)();
+    else if (p.type === 'light') (p.side === 'west' ? actions.lightW : actions.lightE)();
+    else if (p.type === 'monitor') actions.monitor();
+    else if (p.type === 'robot') {
+      state.robot = robots.indexOf(p.robot);
+      state.joint = Math.max(0, p.robot.joints.indexOf(p.joint));
+    }
+  }
+
+  let mouse = null;   // last mouse position over the canvas
+  let down = null;    // mouse button state for drag vs click
+  let hover = null;   // pick info under the mouse
+  canvas.addEventListener('mousedown', (e) => { down = { moved: 0 }; e.preventDefault(); });
+  window.addEventListener('mouseup', (e) => {
+    if (down && down.moved < 6 && e.target === canvas) click(e.clientX, e.clientY);
+    down = null;
   });
+  window.addEventListener('mousemove', (e) => {
+    mouse = e.target === canvas ? { x: e.clientX, y: e.clientY } : null;
+    if (!down) return;
+    down.moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+    if (state.freefly) {
+      state.ff.yaw += e.movementX * 0.004;
+      state.ff.pitch = Math.max(-1.3, Math.min(1.3, state.ff.pitch - e.movementY * 0.004));
+    }
+  });
+  canvas.addEventListener('mouseleave', () => { mouse = null; });
+
+  function updateHover() {
+    const node = mouse && !state.monitor ? pickAt(mouse.x, mouse.y) : null;
+    hover = node && node.pick ? node.pick : null;
+    hover = hover ? Object.assign({ node }, hover) : null;
+    canvas.style.cursor = hover ? 'pointer' : (state.freefly ? 'grab' : 'default');
+  }
+  function isHovered(node) {
+    if (!hover) return false;
+    if (hover.type === 'robot') return !!node.pick && node.pick.robot === hover.robot && node.pick.joint === hover.joint;
+    return node === hover.node;
+  }
 
   // ---- Lights --------------------------------------------------------------------------------
   const cosDeg = (d) => Math.cos((d * Math.PI) / 180);
+
+  // Hallway lights flicker more and more as the power drops below 50 %.
+  function hash1(x) { const v = Math.sin(x * 127.1) * 43758.5453; return v - Math.floor(v); }
+  function hallFlicker(t, seed) {
+    if (state.powerOut) return 0;
+    const amount = Math.min(1, Math.max(0, (50 - state.power) / 50));   // 0 above 50 %, 1 at 0 %
+    if (amount === 0) return 1;
+    const slot = Math.floor(t * 14);                         // a new random decision 14 times a second
+    if (hash1(slot + seed) < amount * 0.45) return 0.05;     // the tube cuts out for a moment
+    const buzz = 0.5 + 0.5 * Math.sin(t * 60 + seed);
+    return 1 - amount * (0.35 + 0.25 * buzz);                // otherwise it dims and buzzes
+  }
+
   function computeLights() {
     const on = state.powerOut ? 0 : 1;
     const k = state.bright ? 1.7 : 1;
-    const point = (pos, col, i) => ({ pos, col: col.map((c) => c * i * k * on), dir: [0, -1, 0], cone: [-2, -2] });
+    const point = (pos, col, i, zone) => ({ pos, col: col.map((c) => c * i * k * on), dir: [0, -1, 0], cone: [-2, -2], zone: zone || 0 });
+    // Door lights: spotlights in the hallway ceiling right outside the office wall, aimed down and
+    // away from the office, wide enough to light both the doorway and the window. (There are no
+    // shadows, so aiming away from the office keeps the light from leaking through the wall.)
     const spot = (pos, dir, active, i) => ({
-      pos, dir, cone: [cosDeg(38), cosDeg(16)],
+      pos, dir, cone: [cosDeg(45), cosDeg(25)],
       col: active && on ? [1.0, 0.98, 0.9].map((c) => c * i * k) : [0, 0, 0],
+      zone: 0,
     });
     return [
-      point([-0.3, 2.3, 3.7], [1.0, 0.78, 0.5], 1.7),        // office desk lamp
+      point([-0.3, 2.3, 3.7], [1.0, 0.78, 0.5], 1.7, 1),     // office desk lamp (office zone only)
       point([-4.5, 3.0, -8], [1.0, 0.86, 0.62], 2.3),         // dining hall
       point([4.5, 3.0, -8], [1.0, 0.86, 0.62], 2.3),
       point([-12, 3.0, -8], [0.85, 0.95, 1.0], 2.4),          // kitchen
-      point([-4.5, 3.0, 2], [0.7, 0.8, 1.0], 1.4),            // west hall
-      point([4.5, 3.0, 2], [0.7, 0.8, 1.0], 1.4),             // east hall
-      spot([-2.72, 2.25, 4.6], [-1, -0.2, 0], state.lights.west, 2.0),   // door lights are spotlights
-      spot([2.72, 2.25, 4.6], [1, -0.2, 0], state.lights.east, 2.0),
+      point([-4.5, 3.0, -0.5], [0.7, 0.8, 1.0], 0.7 * state.flicker.west),  // west hall (dim, flickers)
+      point([4.5, 3.0, -0.5], [0.7, 0.8, 1.0], 0.7 * state.flicker.east),   // east hall
+      spot([-3.3, 3.0, 3.75], [-0.5, -1, 0], state.lights.west, 2.6),       // west door light
+      spot([3.3, 3.0, 3.75], [0.5, -1, 0], state.lights.east, 2.6),         // east door light
     ];
   }
 
@@ -176,6 +300,7 @@
     gl.uniform3fv(U.uLightCol, new Float32Array(lights.flatMap((l) => l.col)));
     gl.uniform3fv(U.uLightDir, new Float32Array(lights.flatMap((l) => l.dir)));
     gl.uniform2fv(U.uLightCone, new Float32Array(lights.flatMap((l) => l.cone)));
+    gl.uniform1iv(U.uLightZone, new Int32Array(lights.map((l) => l.zone)));
     gl.activeTexture(gl.TEXTURE0);
     lastTexture = null;
 
@@ -191,9 +316,39 @@
       gl.uniform3fv(U.uColor, m.color);
       gl.uniform3fv(U.uKs, m.ks);
       gl.uniform1f(U.uShininess, m.shin);
-      gl.uniform3fv(U.uEmissive, m.emissive);
+      gl.uniform3fv(U.uEmissive, !inFeed && isHovered(node) ? m.emissive.map((c) => c + 0.22) : m.emissive);
+      gl.uniform1f(U.uAlpha, 1);
+      gl.uniform1i(U.uZone, node.zone);
       node.mesh.draw();
     }
+
+    // Glass (Ch.10 output merger): after all opaque objects, sorted far to near, with alpha
+    // blending  result = src * a + dst * (1 - a)  and without writing depth, so things behind
+    // the glass stay visible and glass never hides other glass.
+    const sorted = glassNodes.filter((n) => n.visible)
+      .map((n) => ({ n, d: vec3.squaredDistance(eye, mat4.getTranslation(vec3.create(), n.world)) }))
+      .sort((a, b) => b.d - a.d);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);   // a pane is seen from both sides
+    for (const { n } of sorted) {
+      const m = n.mat;
+      gl.uniformMatrix4fv(U.uModel, false, n.world);
+      mat3.normalFromMat4(normalMat, n.world);
+      gl.uniformMatrix3fv(U.uNormalMat, false, normalMat);
+      gl.uniform1i(U.uUseTex, 0);
+      gl.uniform3fv(U.uColor, m.color);
+      gl.uniform3fv(U.uKs, m.ks);
+      gl.uniform1f(U.uShininess, m.shin);
+      gl.uniform3fv(U.uEmissive, m.emissive);
+      gl.uniform1f(U.uAlpha, m.alpha);
+      gl.uniform1i(U.uZone, n.zone);
+      n.mesh.draw();
+    }
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.CULL_FACE);
 
     if (!inFeed) {   // the desk monitor shows the feed, so it is skipped while rendering the feed itself
       gl.useProgram(screenProg);
@@ -261,7 +416,7 @@
         }
         r.phase += dt * r.speed * 3.6;
       }
-      if (!r.moving && r.wp === r.waypoints.length - 1) {   // at the office door: turn to face it
+      if (!r.moving && r.wp >= r.faceOfficeFrom) {   // at the office window or door: face the office
         r.yaw += angleDelta(r.yaw, r.finalYaw) * Math.min(1, dt * 4);
       }
       r.walk += ((r.moving ? 1 : 0) - r.walk) * Math.min(1, dt * 6);
@@ -340,9 +495,17 @@
       l.door.emissive = state.doors[side].closed ? [0.9, 0.05, 0.05] : (state.powerOut ? [0, 0, 0] : [0.1, 0.9, 0.2]);
       l.light.emissive = state.lights[side] ? [0.95, 0.85, 0.2] : [0.08, 0.07, 0.02];
     }
+    state.flicker.west = hallFlicker(t, 1.7);
+    state.flicker.east = hallFlicker(t, 9.3);
     for (const lm of world.lampMats) {
       if (!lm.base) lm.base = lm.emissive.slice();
-      lm.emissive = state.powerOut ? [0.02, 0.02, 0.02] : lm.base.map((c) => c * (state.bright ? 1.4 : 1));
+      let k = state.bright ? 1.4 : 1;
+      if (lm === world.hallLampMats.west) k *= state.flicker.west;
+      if (lm === world.hallLampMats.east) k *= state.flicker.east;
+      lm.emissive = state.powerOut ? [0.02, 0.02, 0.02] : lm.base.map((c) => c * k);
+    }
+    for (const side of ['west', 'east']) {
+      world.doorLightFixtures[side].emissive = state.lights[side] ? [1.2, 1.15, 1.0] : [0.03, 0.03, 0.03];
     }
 
     updateRobots(dt, t);
@@ -378,6 +541,9 @@
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const eye = mainView(view);
     mat4.perspective(proj, (state.freefly ? 65 : 72) * Math.PI / 180, canvas.width / canvas.height, 0.05, 100);
+    mat4.copy(lastView, view);
+    mat4.copy(lastProj, proj);
+    updateHover();
     renderScene(view, proj, eye, lights, ambient, t, false);
     if (state.monitor) drawFullscreenFeed(t);
     updateHud();
@@ -400,6 +566,7 @@
     $('usage').textContent = 'Usage: ' + '▮'.repeat(usage);
     $('camName').textContent = (state.monitor ? '● REC  ' : 'Desk monitor: ') + world.cameras[state.cam].name;
     $('jointInfo').textContent = r.name + ' › ' + j.label + ': ' + Math.round((j.total * 180) / Math.PI) + '°' + (r.moving ? '  (walking)' : '');
+    $('hover').textContent = hover ? 'Click: ' + hover.label : '';
     $('mode').textContent = state.freefly ? 'Free-fly camera (WASD + drag)' : 'Office view (A/D turn head)';
     $('help').style.display = state.help ? 'block' : 'none';
     $('blackout').style.opacity = state.powerOut ? 1 : 0;
@@ -452,6 +619,7 @@
     if (params.has('bright')) state.bright = params.get('bright') === '1';
     if (params.has('help')) state.help = params.get('help') === '1';
     if (params.has('out')) { state.power = 0; }
+    if (params.has('power')) { state.power = +params.get('power'); }
     if (params.has('yaw')) state.yaw = (+params.get('yaw') * Math.PI) / 180;
     if (params.has('view')) {
       const v = params.get('view').replace('ff:', '').split(',').map(Number);
@@ -468,7 +636,14 @@
     state.doors.east.open = state.doors.east.closed ? 0 : 1;
   }
   applyHash();
-  window.__sandbox = { state, robots, world, actions };   // handy in the browser console
+  // Screen position (CSS pixels) of a world point in the main view, for tests.
+  function screenPos(p) {
+    const vp = mat4.multiply(mat4.create(), lastProj, lastView);
+    const ndc = vec3.transformMat4(vec3.create(), p, vp);
+    const rect = canvas.getBoundingClientRect();
+    return [rect.left + (ndc[0] + 1) / 2 * rect.width, rect.top + (1 - ndc[1]) / 2 * rect.height];
+  }
+  window.__sandbox = { state, robots, world, actions, pickAt, screenPos };   // handy in the browser console
 
   // ---- Main loop -----------------------------------------------------------------------------------------
   function resize() {

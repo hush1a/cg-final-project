@@ -30,10 +30,13 @@ No build step and no image files are needed (textures are painted on canvases at
 | L | Bright debug lighting (makes textures easy to see) |
 | B | Restore power |
 | H | Hide the help text |
+| Mouse click | Wall buttons next to each door (door / light), any robot part (selects that robot and joint), the desk monitor (full-screen CCTV; click again to close) |
 
-The panel at the bottom right has a button for every action. Power drains faster with doors closed, door lights on, or the monitor up. At 0% the doors open, the lights go out and only the robots' eyes glow.
+The panel at the bottom right has a button for every action. Power drains faster with doors closed, door lights on, or the monitor up. Below 50% the hallway lights start to flicker, more and more as the power drops. At 0% the doors open, the lights go out and only the robots' eyes glow.
 
-Debug start states: add a hash to the URL, e.g. `index.html#yaw=-90&walk=Rollo:5&lightW=1&help=0`. Keys: `cam`, `monitor`, `doorW`, `doorE`, `lightW`, `lightE`, `bright`, `out`, `yaw`, `view=ff:x,y,z,yawDeg,pitchDeg`, `walk=Robot:waypointIndex`, `help`.
+Each office wall has a window beside the door. The hallway outside stays dark until you switch on that side's door light, so you can check the window and the doorway for a robot.
+
+Debug start states: add a hash to the URL, e.g. `index.html#yaw=-90&walk=Rollo:5&lightW=1&help=0`. Keys: `cam`, `monitor`, `doorW`, `doorE`, `lightW`, `lightE`, `bright`, `out`, `power`, `yaw`, `view=ff:x,y,z,yawDeg,pitchDeg`, `walk=Robot:waypointIndex` (5 = at the window, 6 = at the door), `help`.
 
 ## Where each requirement is implemented
 
@@ -46,6 +49,7 @@ Debug start states: add a hash to the URL, e.g. `index.html#yaw=-90&walk=Rollo:5
 | 5 | Phong lighting | `src/shaders.js` (`phongFS`: ambient + diffuse + Phong specular, 8 point/spot lights); per-material ks and shininess in `src/scene.js` |
 | 6 | Viewpoint switching / camera movement | `src/main.js`: office head-turn camera, 5 CCTV cameras, free-fly camera |
 | 7 | Free features | A: doors, door spotlights and power meter (`src/main.js`, `src/world.js`). B: CCTV monitor rendered to a texture (`GFX.renderTarget`, `screenFS`) |
+| + | Extra features | Mouse picking (Ch.12), office windows with alpha-blended glass (Ch.10), hallway lights that flicker as power drops, light zones. See `docs/extra-features.md` |
 
 ## Code layout
 

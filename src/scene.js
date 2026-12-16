@@ -79,6 +79,7 @@ function makeMaterials(T) {
     shin: shin || 16,
     emissive: emissive || [0, 0, 0],
     uv: [1, 1],
+    alpha: 1,
   });
   return {
     floorDining: m(T.floorDining, [1, 1, 1], [0.35, 0.33, 0.3], 60),   // waxed tiles: glossy
@@ -113,6 +114,8 @@ function makeMaterials(T) {
     purple: m(null, [0.5, 0.25, 0.75], [0.85, 0.8, 0.9], 70),
     yellow: m(null, [0.95, 0.78, 0.2], [0.8, 0.75, 0.5], 60),
     skin: m(null, [0.95, 0.72, 0.6], [0.6, 0.5, 0.5], 50),
+    // Glass: drawn last with alpha blending (output merger, Ch.10). Mostly transparent, very shiny.
+    glass: Object.assign(m(null, [0.55, 0.72, 0.8], [1, 1, 1], 140), { alpha: 0.16, transparent: true }),
     makeEmissive: (color, strength) => m(null, [0.1, 0.1, 0.1], [0, 0, 0], 4, color.map((c) => c * strength)),
   };
 }
