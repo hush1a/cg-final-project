@@ -79,6 +79,7 @@ src/audio.js      synthesized sound effects (Web Audio API)
 src/main.js       state, input, lights, render loop, HUD
 reference/        previous homework code (HW1, HW2), for reference only
 docs/             report notes for each free feature and the extras
+report_notes.md   guide to every feature, how the code runs, problems and fixes (for the report)
 docs/screenshots  screenshots of the current state
 ```
 
