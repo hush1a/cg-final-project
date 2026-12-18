@@ -1,18 +1,8 @@
-# Extra features (beyond the two required free features)
+# Extra features (beyond the free features)
 
 Draft notes for the report. They can be listed as extra work, or one of them can replace a free feature.
 
-## Mouse picking (Ch.12, on-screen object manipulation)
-
-Click a wall button to open or close a door or switch a door light, click any robot part to select that robot and the joint the part hangs from (then rotate it with the arrow keys), or click the desk monitor to raise the CCTV view. Hovering highlights the target and shows its name at the top right.
-
-How it works (`src/main.js`, section "Mouse: free-fly look (drag) and picking (click)"):
-
-1. The mouse position becomes normalized device coordinates: x and y in [-1, 1].
-2. The inverse of `projection * view` turns the points (x, y, -1) and (x, y, 1) into world-space points on the near and far planes. This is the pick ray.
-3. For every object, both points are moved into the object's local space with the inverse of its world matrix. There the mesh's bounding box is axis aligned, so a slab test gives the hit parameter t.
-4. Affine transforms keep t, so the smallest t over all objects is the nearest hit. Walls in front block clicks; the glass is skipped, so a robot can be clicked through the window.
-5. Each robot part is tagged with the nearest `Joint` above it in the hierarchy, which is what gets selected.
+Mouse picking is now free feature C; its notes are in `free-feature-3-mouse-picking.md`.
 
 ## Office windows with transparent glass (Ch.10, output merger)
 

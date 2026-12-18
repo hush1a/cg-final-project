@@ -49,8 +49,8 @@ Debug start states: add a hash to the URL, e.g. `index.html#yaw=-90&walk=Rollo:5
 | 4 | Image texturing | `src/textures.js` (images), `src/gfx.js` (`GFX.texture`: mipmaps, trilinear + anisotropic filtering, REPEAT / CLAMP), UVs in `src/meshes.js` |
 | 5 | Phong lighting | `src/shaders.js` (`phongFS`: ambient + diffuse + Phong specular, 8 point/spot lights); per-material ks and shininess in `src/scene.js` |
 | 6 | Viewpoint switching / camera movement | `src/main.js`: office head-turn camera, 5 CCTV cameras, free-fly camera |
-| 7 | Free features | A: doors, door spotlights and power meter (`src/main.js`, `src/world.js`). B: CCTV monitor rendered to a texture (`GFX.renderTarget`, `screenFS`) |
-| + | Extra features | Mouse picking (Ch.12), office windows with alpha-blended glass (Ch.10), hallway lights that flicker as power drops, light zones, synthesized sound. See `docs/extra-features.md` |
+| 7 | Free features | A: doors, door spotlights and power meter (`src/main.js`, `src/world.js`). B: CCTV monitor rendered to a texture (`GFX.renderTarget`, `screenFS`). C: mouse picking by ray casting (`pickAt`, `rayBox` in `src/main.js`; see `docs/free-feature-3-mouse-picking.md`) |
+| + | Extra features | Office windows with alpha-blended glass (Ch.10), hallway lights that flicker as power drops, light zones, synthesized sound. See `docs/extra-features.md` |
 
 ## Code layout
 
