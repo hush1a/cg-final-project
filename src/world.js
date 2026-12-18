@@ -1,7 +1,7 @@
 'use strict';
 
 // ============================================================================
-// world.js: the pizzeria "Mozzarella Moon" (rooms, props, doors, lights, CCTV cameras).
+// world.js: the "Spooky Pizzeria" (rooms, props, doors, lights, CCTV cameras).
 //
 // Coordinates are metres, y up. The dining hall is north (negative z), the security office
 // is south (positive z, the player sits at about z = 4.6). The player looks north at the

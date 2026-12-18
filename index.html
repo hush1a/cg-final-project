@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mozzarella Moon: Night Shift Sandbox</title>
+  <title>Spooky Pizzeria: Night Shift Sandbox</title>
   <style>
     html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: "Segoe UI", Arial, sans-serif; color: #e8e6df; }
     #glCanvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
@@ -23,11 +23,26 @@
     #panel button:hover { background: rgba(70,70,95,0.9); }
     #panel button.on { background: #7a2a2a; border-color: #d66; }
     #blackout { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 30%, rgba(0,0,0,0.85) 100%); opacity: 0; transition: opacity 0.6s; }
+    /* Title card: shown until the first key press or click (skipped when the URL has a debug hash) */
+    #intro { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; background: radial-gradient(ellipse at center, rgba(0,0,0,0.3) 0%, rgba(0,0,0,0.9) 75%); transition: opacity 0.9s; }
+    #intro .title { font-size: clamp(40px, 8vw, 96px); font-weight: 800; letter-spacing: 0.12em; color: #ffcc4d; text-shadow: 0 0 24px rgba(255,110,30,0.75), 0 4px 0 #5a1a10; }
+    #intro .sub { font-size: clamp(15px, 2.1vw, 26px); letter-spacing: 0.32em; text-transform: uppercase; color: #f4f1de; margin-top: 4px; }
+    #intro .credit { font-size: 14px; color: #b9b5aa; margin-top: 18px; text-shadow: 0 1px 4px #000, 0 0 10px #000; }
+    #intro .start { margin-top: 44px; font: 16px Consolas, monospace; color: #9fe8b0; text-shadow: 0 1px 4px #000; animation: blink 1.4s steps(2, start) infinite; }
+    @keyframes blink { to { visibility: hidden; } }
+    body:not(.intro) #intro { opacity: 0; }
+    body.intro .hud, body.intro #panel { visibility: hidden; }
   </style>
 </head>
-<body>
+<body class="intro">
   <canvas id="glCanvas"></canvas>
   <div id="blackout"></div>
+  <div id="intro">
+    <div class="title">SPOOKY PIZZERIA</div>
+    <div class="sub">Night Shift Sandbox</div>
+    <div class="credit">Computer Graphics 2026 term project &middot; raw WebGL 2, built only from basic shapes</div>
+    <div class="start">Press any key or click to start</div>
+  </div>
 
   <div id="topLeft" class="hud">
     <div id="clock">12 AM</div>

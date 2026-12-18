@@ -2,7 +2,8 @@
 
 // ============================================================================
 // shaders.js: GLSL ES 3.00 sources.
-//  - phong: per-fragment Phong lighting with up to 8 point/spot lights (HW2 shader extended)
+//  - phong: per-fragment Phong lighting with up to 8 point/spot lights (HW2 shader extended),
+//    light zones, and a Fresnel term for transparent glass
 //  - screen: CRT/CCTV look for the camera feed (scanlines, static, green tint)
 // ============================================================================
 
@@ -65,10 +66,13 @@ out vec4 outColor;
 void main() {
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vPos);
+  bool glass = uAlpha < 1.0;
+  if (glass && !gl_FrontFacing) N = -N;   // glass is drawn without culling: light both sides
   vec3 base = uColor;
   if (uUseTex) base *= texture(uTex, vUV).rgb;
 
   vec3 color = uAmbient * base;
+  vec3 specularSum = vec3(0.0);
   for (int i = 0; i < MAX_LIGHTS; i++) {
     if (dot(uLightCol[i], uLightCol[i]) < 1e-6) continue;
     if (uLightZone[i] != 0 && uLightZone[i] != uZone) continue;
@@ -88,10 +92,21 @@ void main() {
     vec3 R = reflect(-L, N);
     float specular = diffuse > 0.0 ? pow(max(dot(R, V), 0.0), uShininess) : 0.0;
 
-    color += uLightCol[i] * attenuation * spot * (diffuse * base + specular * uKs);
+    vec3 light = uLightCol[i] * attenuation * spot;
+    color += light * diffuse * base;
+    specularSum += light * specular * uKs;
   }
-  color += uEmissive;
-  outColor = vec4(color, uAlpha);
+  color += specularSum + uEmissive;
+
+  float alpha = uAlpha;
+  if (glass) {
+    // Schlick's Fresnel approximation: glass reflects more and lets less through at grazing
+    // angles (F0 = 0.04 for glass). Bright highlights stay visible even where the pane is clear.
+    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    alpha = mix(uAlpha, 0.9, fresnel);
+    alpha = max(alpha, min(1.0, max(specularSum.r, max(specularSum.g, specularSum.b))));
+  }
+  outColor = vec4(color, alpha);
 }
 `;
 

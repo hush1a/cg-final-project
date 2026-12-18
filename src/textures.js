@@ -213,7 +213,7 @@ function bannerSign() {
   ctx.fillStyle = '#1b1b2f'; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#ffcc4d'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, W - 12, H - 12);
   ctx.fillStyle = '#ffcc4d'; ctx.textAlign = 'center'; ctx.font = 'bold 46px sans-serif';
-  ctx.fillText('MOZZARELLA MOON', W / 2, 70);
+  ctx.fillText('SPOOKY PIZZERIA', W / 2, 70);
   ctx.font = '24px sans-serif'; ctx.fillStyle = '#f4f1de'; ctx.fillText('PIZZA  •  FUN  •  MUSIC', W / 2, 108);
   return c;
 }

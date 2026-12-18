@@ -71,6 +71,7 @@
     robot: 0,
     joint: 0,
     help: true,
+    intro: true,                    // title card is up: the clock and power wait, the first input only starts
     flicker: { west: 1, east: 1 },  // hallway light flicker factor (1 = steady)
     muted: false,
     // office camera
@@ -138,8 +139,16 @@
   // Browsers only allow sound after a user gesture: the first key press or click starts the audio.
   for (const ev of ['keydown', 'mousedown', 'touchstart']) window.addEventListener(ev, () => SFX.unlock(), { passive: true });
 
+  // Title card: the first key press or click only closes it.
+  function closeIntro() {
+    state.intro = false;
+    document.body.classList.remove('intro');
+  }
+  for (const ev of ['mousedown', 'touchstart']) window.addEventListener(ev, () => { if (state.intro) closeIntro(); }, { passive: true });
+
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (state.intro) { closeIntro(); e.preventDefault(); return; }
     if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
     if (!e.repeat && keyActions[e.code]) keyActions[e.code]();
     keys.add(e.code);
@@ -223,9 +232,9 @@
   let mouse = null;   // last mouse position over the canvas
   let down = null;    // mouse button state for drag vs click
   let hover = null;   // pick info under the mouse
-  canvas.addEventListener('mousedown', (e) => { down = { moved: 0 }; e.preventDefault(); });
+  canvas.addEventListener('mousedown', (e) => { down = { moved: 0, intro: state.intro }; e.preventDefault(); });
   window.addEventListener('mouseup', (e) => {
-    if (down && down.moved < 6 && e.target === canvas) click(e.clientX, e.clientY);
+    if (down && !down.intro && down.moved < 6 && e.target === canvas) click(e.clientX, e.clientY);
     down = null;
   });
   window.addEventListener('mousemove', (e) => {
@@ -486,9 +495,9 @@
       state.yaw = Math.max(-1.75, Math.min(1.75, state.yaw + turn * 1.6 * dt));
     }
 
-    // clock and power
-    state.clock += dt / CLOCK_SECONDS_PER_HOUR;
-    if (!state.powerOut) {
+    // clock and power (both wait while the title card is up)
+    if (!state.intro) state.clock += dt / CLOCK_SECONDS_PER_HOUR;
+    if (!state.powerOut && !state.intro) {
       let drain = 0.2;
       if (state.doors.west.closed) drain += 0.35;
       if (state.doors.east.closed) drain += 0.35;
@@ -649,6 +658,9 @@
   // e.g. index.html#cam=3&monitor=1&doorW=1&lightW=1&bright=1&view=ff:-4.5,1.6,6,0,0&walk=Rollo:5&yaw=-90
   function applyHash() {
     const params = new URLSearchParams(location.hash.slice(1));
+    state.intro = location.hash.length <= 1;      // a debug hash skips the title card ...
+    if (params.has('intro')) state.intro = params.get('intro') === '1';   // ... unless intro=1
+    document.body.classList.toggle('intro', state.intro);
     if (params.has('cam')) state.cam = +params.get('cam') - 1;
     if (params.has('monitor')) state.monitor = params.get('monitor') === '1';
     if (params.has('doorW')) state.doors.west.closed = params.get('doorW') === '1';
