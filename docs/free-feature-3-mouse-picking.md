@@ -2,7 +2,7 @@
 
 Draft text for report section 4 ("Individual free features"). Replace the owner line with the member's name.
 
-**Owner:** _(member name)_
+**Owner:** _(member 2 name)_
 
 ## What it does
 

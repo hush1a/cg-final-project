@@ -17,9 +17,9 @@ Constraints from the requirements PDF:
 - **Grading:** code 50, qualitative 10 (from the demo video), report 40. Teams get +5.
 - **Deliverables:** project ZIP with README.md, report PDF, and a demo MP4 of about 30 to 60 seconds of gameplay after a short intro.
 
-## Original concept: Graveyard Shift at Mozzarella Moon
+## Original concept: Spooky Pizzeria
 
-Mozzarella Moon is a run-down family pizzeria whose robot entertainers keep moving after closing time. You sit in the security office at night and watch them through the cameras. The pizzeria theme and the mechanics follow the genre, but the name, characters and layout are our own, and there are no animal mascots.
+Spooky Pizzeria is a run-down family pizzeria whose robot entertainers keep moving after closing time. You sit in the security office at night and watch them through the cameras. The pizzeria theme and the mechanics follow the genre, but the name, characters and layout are our own, and there are no animal mascots.
 
 ### Automatons (all original)
 
@@ -165,5 +165,5 @@ Take screenshots and log AI use as you go. The report is worth 40 points, and th
 
 - [ ] Which member takes which free feature (doors and power, or CCTV render-to-texture)?
 - [ ] Whose HW2 code becomes the engine base? Share both HW1 and HW2 so the plan can point to exact files.
-- [ ] Is the pizzeria name Mozzarella Moon OK?
+- [x] Pizzeria name: Spooky Pizzeria (decided 2026-12-18).
 - [ ] Where will the code live: a shared GitHub repo, or a folder on one laptop?
